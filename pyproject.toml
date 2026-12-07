@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "foliolamp"
+version = "0.1.0"
+description = "Find references in an explicitly allowed local collection."
+readme = "README.md"
+requires-python = ">=3.9"
+license = {file = "LICENSE"}
+dependencies = []
+
+[project.scripts]
+foliolamp = "foliolamp:main"
+
+[tool.setuptools]
+py-modules = ["foliolamp", "foliolamp_adapter"]

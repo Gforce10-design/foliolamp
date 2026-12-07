@@ -1,0 +1,8 @@
+{
+  "allowed_ids": ["orchard-1", "workshop-1"],
+  "documents": {
+    "orchard-1": {"visibility": "shared", "title": "Blue orchard", "text": "The orchard reopened after the rain.", "reference": "examples/sample.json#orchard-1"},
+    "workshop-1": {"visibility": "shared", "title": "Clay workshop", "text": "The workshop opens every Saturday.", "reference": "examples/sample.json#workshop-1"},
+    "notes-1": {"visibility": "private", "title": "Blue orchard", "text": "Private synthetic note.", "reference": "examples/sample.json#notes-1"}
+  }
+}

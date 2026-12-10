@@ -4,7 +4,7 @@ import subprocess
 import unittest
 from unittest.mock import Mock
 
-from examples.question_hook import forward
+from examples.question_hook import RecentTurns, forward
 from foliolamp_adapter import find, JsonCollection
 
 
@@ -38,7 +38,7 @@ class AdapterTests(unittest.TestCase):
 
     def test_hook_event_handoff_and_duplicate(self):
         runner = Mock(return_value=Mock(stdout=json.dumps(find(JsonCollection(SAMPLE), "blue orchard")).encode()))
-        seen = set()
+        seen = RecentTurns()
         self.assertEqual(forward(EVENT, SAMPLE, seen, runner), {"action": "continue", "references": [MATCH]})
         self.assertEqual(forward(EVENT, SAMPLE, seen, runner), EMPTY)
         self.assertEqual(forward(dict(EVENT, collection="/other"), SAMPLE, seen, runner), EMPTY)
@@ -48,8 +48,8 @@ class AdapterTests(unittest.TestCase):
     def test_hook_timeout_and_bad_output_continue(self):
         for runner in (Mock(side_effect=subprocess.TimeoutExpired("fixture", 0.4)),
                        Mock(return_value=Mock(stdout=b"{}"))):
-            self.assertEqual(forward(EVENT, SAMPLE, set(), runner), EMPTY)
-        self.assertEqual(forward(dict(EVENT, event="after_answer"), SAMPLE, set(), Mock()), EMPTY)
+            self.assertEqual(forward(EVENT, SAMPLE, RecentTurns(), runner), EMPTY)
+        self.assertEqual(forward(dict(EVENT, event="after_answer"), SAMPLE, RecentTurns(), Mock()), EMPTY)
 
 
 if __name__ == "__main__":

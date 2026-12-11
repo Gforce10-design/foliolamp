@@ -111,10 +111,16 @@ def main():
     args = parser.parse_args()
     collection = args.collection.resolve()
     seen = RecentTurns()
-    while line := sys.stdin.buffer.readline(MAX_EVENT_BYTES + 1):
+    stream = sys.stdin.buffer
+    while line := stream.readline(MAX_EVENT_BYTES + 1):
         if len(line) > MAX_EVENT_BYTES:
             print(json.dumps({"action": "continue", "references": []}), flush=True)
-            break
+            # One reply per physical line. The first chunk may already end in LF.
+            while not line.endswith(b"\n"):
+                line = stream.readline(MAX_EVENT_BYTES + 1)
+                if not line:
+                    return
+            continue
         try:
             event = json.loads(line)
             answer = forward(event, collection, seen)

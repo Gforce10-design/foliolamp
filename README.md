@@ -1,5 +1,17 @@
 # FolioLamp · 폴리오램프
 
+FolioLamp is a read-only local reference search tool that finds relevant sources in material you can already read, before an answer is written. It is named after a reading lamp that lights the passage you need. It runs without a model or any external service, using only the Python standard library.
+
+Search results contain only IDs and sources. The caller that manages a data file decides its `allowed_ids` and `documents`; if access policy must be enforced across users, decide the input scope at a separate boundary that users cannot modify. All example data is synthetic.
+
+FolioLamp 是一个只读的本地参考资料搜索工具，它会在写出答案之前，先从你已经可以阅读的资料中找出相关来源。它的名字来自照亮所需段落的阅读灯。它不使用模型或任何外部服务，仅使用 Python 标准库运行。
+
+搜索结果只包含 ID 和来源。管理数据文件的调用方决定其 `allowed_ids` 和 `documents`；如果需要在多个用户之间强制执行访问策略，应在用户无法修改的独立边界处决定输入范围。所有示例数据均为合成数据。
+
+FolioLamp は、回答を書く前に、すでに読めるローカル資料の中から関連する出典を見つける読み取り専用の検索ツールです。名前は、必要な一節を照らす読書灯に由来します。モデルや外部サービスを使わず、Python 標準ライブラリだけで動作します。
+
+検索結果には ID と出典だけが含まれます。データファイルを管理する呼び出し側が `allowed_ids` と `documents` を決めます。複数のユーザー間でアクセスポリシーを強制する必要がある場合は、ユーザーが変更できない別の境界で入力範囲を決めてください。サンプルデータはすべて合成データです。
+
 FolioLamp는 질문에 답하기 전, 읽을 수 있는 로컬 자료에서 관련 출처를 먼저 찾아 줍니다. 책의 필요한 대목을 비추는 독서등에서 이름을 따왔습니다. 모델이나 외부 서비스 없이 실행합니다.
 
 ```sh

@@ -19,6 +19,13 @@ python3 -B foliolamp.py examples/sample.json "blue orchard"
 python3 -B -m unittest discover -s tests -v
 ```
 
+Example output:
+
+```bash
+$ python3 -B foliolamp.py examples/sample.json "blue orchard"
+[{"id": "orchard-1", "reference": "examples/sample.json#orchard-1"}]
+```
+
 프로젝트 사본에서 설치할 때는 `python3 -m pip install .`을 실행합니다. 표준 라이브러리만 사용하며, 패키지 빌드에는 setuptools가 필요합니다. 위 예제는 설치 없이도 실행할 수 있습니다.
 
 자료 파일의 `allowed_ids`와 `documents`는 같은 파일을 관리하는 호출자가 지정합니다. 여러 사용자 사이에 접근 정책을 강제해야 한다면 사용자가 고칠 수 없는 별도 경계에서 입력 범위를 결정해야 합니다. 검색 결과는 ID와 출처만 담습니다. 예제의 자료는 모두 합성입니다.

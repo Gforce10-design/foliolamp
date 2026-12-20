@@ -7,7 +7,7 @@ name = "foliolamp"
 version = "0.1.0"
 description = "Find references in an explicitly allowed local collection."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {file = "LICENSE"}
 dependencies = []
 

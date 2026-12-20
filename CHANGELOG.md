@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Minimum supported Python is now 3.10. Python 3.9 reached end of life in
+  October 2025 and is no longer available on GitHub's default CI runners.
+- CI tests on Python 3.10 and 3.13.
+
 ## 0.1.0 - 2026-12-18
 
 First tagged release.

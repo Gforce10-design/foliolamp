@@ -7,6 +7,7 @@ import re
 from typing import Protocol, TypedDict
 
 from foliolamp import MAX_BYTES, search
+from foliolamp_sqlite import SqliteCollection
 
 
 _IDENTIFIER = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")
@@ -33,8 +34,20 @@ def allowed_reference(row):
 class JsonCollection:
     """A local catalog chosen by the host before it accepts any query."""
 
-    def __init__(self, collection: Path):
+    def __init__(
+        self,
+        collection: Path,
+        *,
+        typo_fallback: bool = False,
+        select_rare_terms: bool = False,
+        split_identifiers: bool = False,
+        fusion: str = "rrf",
+    ):
         self.collection = collection
+        self.typo_fallback = typo_fallback
+        self.select_rare_terms = select_rare_terms
+        self.split_identifiers = split_identifiers
+        self.fusion = fusion
 
     def search(self, query: str, limit: int) -> list[Reference]:
         with self.collection.open("rb") as file:
@@ -45,7 +58,16 @@ class JsonCollection:
         ids = data["allowed_ids"]
         if not isinstance(ids, list) or not all(isinstance(key, str) for key in ids):
             raise ValueError("invalid allow list")
-        return search(data["documents"], set(ids), query, limit)
+        return search(
+            data["documents"],
+            set(ids),
+            query,
+            limit,
+            typo_fallback=self.typo_fallback,
+            select_rare_terms=self.select_rare_terms,
+            split_identifiers=self.split_identifiers,
+            fusion=self.fusion,
+        )
 
 
 def reply(status, references=()):
@@ -85,5 +107,16 @@ def main():
     print(json.dumps(find(JsonCollection(args.collection), args.query, args.limit), ensure_ascii=False))
 
 
+__all__ = [
+    "JsonCollection",
+    "ReadAdapter",
+    "Reference",
+    "SqliteCollection",
+    "allowed_reference",
+    "find",
+    "reply",
+]
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

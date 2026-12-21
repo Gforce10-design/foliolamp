@@ -15,4 +15,4 @@ dependencies = []
 foliolamp = "foliolamp:main"
 
 [tool.setuptools]
-py-modules = ["foliolamp", "foliolamp_adapter"]
+py-modules = ["foliolamp", "foliolamp_adapter", "foliolamp_sqlite", "foliolamp_markdown"]

@@ -1,0 +1,19 @@
+{
+  "name": "foliolamp-unified",
+  "version": "0.3.0",
+  "description": "Self-contained FolioLamp unified MCP plugin for Codex (works out of the box with subscription hosts and fail-closed local_only protection).",
+  "mcpServers": {
+    "foliolamp": {
+      "command": "python3",
+      "cwd": ".",
+      "args": [
+        "-B",
+        "./foliolamp_mcp_server.py"
+      ],
+      "env": {
+        "FOLIOLAMP_MODE": "host_subscription",
+        "FOLIOLAMP_HOST_TRUST": "cloud"
+      }
+    }
+  }
+}

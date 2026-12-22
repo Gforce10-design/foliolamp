@@ -299,6 +299,86 @@ class FolioLampMCPR3Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 PersistentUnifiedStore(UnifiedFolioLamp(ModelConfig(mode="none")), sym_store)
 
+    def test_missing_or_nonbool_local_only_and_missing_sha256_never_leak_in_cloud_references(self):
+        """Legacy/malformed records missing local_only, non-bool local_only, or missing sha256 must never appear in cloud references."""
+        with tempfile.TemporaryDirectory() as td:
+            store = Path(td) / "legacy_store.json"
+            pub_rec = CanonicalRecord(
+                id="pub-verified-1",
+                reference="notes/public.md",
+                title="Public orchid note",
+                content="Shared orchid schedule",
+                recorded_at="2026-12-22T00:00:00Z",
+                local_only=False,
+                revision=1,
+            )
+            payload = {
+                "version": 2,
+                "records": [
+                    {
+                        "id": "legacy-no-flags",
+                        "reference": "private/legacy-no-flags.md",
+                        "title": "Legacy orchid secret",
+                        "content": "Shared orchid confidential",
+                        "recorded_at": "2026-12-22T00:00:00Z",
+                    },
+                    {
+                        "id": "legacy-nonbool-flag",
+                        "reference": "private/legacy-nonbool.md",
+                        "title": "Nonbool orchid secret",
+                        "content": "Shared orchid nonbool",
+                        "recorded_at": "2026-12-22T00:00:00Z",
+                        "local_only": "false",
+                    },
+                    {
+                        "id": "legacy-nosha-false",
+                        "reference": "private/legacy-nosha.md",
+                        "title": "NoSha orchid secret",
+                        "content": "Shared orchid nosha",
+                        "recorded_at": "2026-12-22T00:00:00Z",
+                        "local_only": False,
+                    },
+                    {
+                        "id": pub_rec.id,
+                        "reference": pub_rec.reference,
+                        "title": pub_rec.title,
+                        "content": pub_rec.content,
+                        "recorded_at": pub_rec.recorded_at,
+                        "local_only": False,
+                        "revision": pub_rec.revision,
+                        "sha256": pub_rec.sha256,
+                    },
+                ],
+            }
+            store.write_text(json.dumps(payload), encoding="utf-8")
+
+            # Cloud trust: ONLY verified public record appears in references; all 3 legacy/malformed IDs MUST be absent
+            cli_cloud = _MCPProcClient(store, {"FOLIOLAMP_HOST_TRUST": "cloud"})
+            try:
+                cli_cloud.call("initialize", {})
+                err, res = cli_cloud.tool("foliolamp_search", {"query": "orchid", "limit": 10})
+                self.assertFalse(err, f"cloud search failed: {res}")
+                ref_ids = [r["id"] for r in res.get("references", [])]
+                self.assertEqual(ref_ids, ["pub-verified-1"])
+                for forbidden in ("legacy-no-flags", "legacy-nonbool-flag", "legacy-nosha-false"):
+                    self.assertNotIn(forbidden, ref_ids)
+            finally:
+                cli_cloud.close()
+
+            # Local trust: legacy records remain readable locally
+            cli_local = _MCPProcClient(store, {"FOLIOLAMP_HOST_TRUST": "local"})
+            try:
+                cli_local.call("initialize", {})
+                err, res = cli_local.tool("foliolamp_search", {"query": "orchid", "limit": 10})
+                self.assertFalse(err, f"local search failed: {res}")
+                ref_ids = {r["id"] for r in res.get("references", [])}
+                self.assertEqual(
+                    ref_ids,
+                    {"pub-verified-1", "legacy-no-flags", "legacy-nonbool-flag", "legacy-nosha-false"},
+                )
+            finally:
+                cli_local.close()
+
 
 if __name__ == "__main__":
     unittest.main()

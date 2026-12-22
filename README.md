@@ -48,7 +48,7 @@ python -I -m foliolamp_adapter examples/sample.json -- "blue orchard"
 
 `foliolamp_unified/` is a self-contained optional layer (Python standard library only) that keeps the core read-only tools untouched while adding:
 
-- **Subscription-host MCP server** (`foliolamp_unified/foliolamp_mcp_server.py`, default `FOLIOLAMP_MODE=host_subscription`, `FOLIOLAMP_HOST_TRUST=cloud`): zero extra API keys, fail-closed `local_only` protection across all tools, and atomic `0600` store outside the repo (`~/.local/share/foliolamp/store.json`).
+- **Subscription-host MCP server** (`foliolamp_unified/foliolamp_mcp_server.py`, default `FOLIOLAMP_MODE=host_subscription`, `FOLIOLAMP_HOST_TRUST=cloud`): zero extra API keys, fail-closed `local_only` protection across all tools, and atomic `0600` store outside the repo (`~/.local/share/foliolamp/store.json`). Records with missing or non-boolean `local_only`, or without a `sha256` digest (such as imported legacy files), are treated fail-closed as `local_only=true` so they never appear in cloud `references`.
 - **Optional local / cloud model adapters** (`foliolamp_unified/model_provider.py`): loopback-only local servers (`FOLIOLAMP_MODE=local`) or explicit opt-in HTTPS cloud APIs (`foliolamp_unified/mcp.cloud.example.json`).
 - **Self-contained plugin manifests**: `foliolamp_unified/.claude-plugin/plugin.json`, `foliolamp_unified/.codex-plugin/plugin.json`, and `foliolamp_unified/mcp.json`.
 

@@ -155,6 +155,7 @@ class PersistentUnifiedStore:
             return
         raw = json.loads(self.store_path.read_text(encoding="utf-8"))
         loaded: list[CanonicalRecord] = []
+        seen_ids: set[str] = set()
         for item in raw.get("records", []):
             raw_local = item.get("local_only")
             stored_sha = item.get("sha256")
@@ -174,9 +175,13 @@ class PersistentUnifiedStore:
                 local_only=effective_local_only,
                 revision=int(item.get("revision", 1)),
             )
+            if rec.id in seen_ids:
+                # Never leak record IDs in integrity error messages.
+                raise ValueError("store integrity verification failed")
             if has_sha and stored_sha != rec.sha256:
                 # Never leak record IDs in integrity error messages.
                 raise ValueError("store integrity verification failed")
+            seen_ids.add(rec.id)
             loaded.append(rec)
         self.engine.replace_all_records(loaded)
         self._last_sig = self._disk_signature()

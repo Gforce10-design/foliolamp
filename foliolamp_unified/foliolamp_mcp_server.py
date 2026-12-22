@@ -156,17 +156,25 @@ class PersistentUnifiedStore:
         raw = json.loads(self.store_path.read_text(encoding="utf-8"))
         loaded: list[CanonicalRecord] = []
         for item in raw.get("records", []):
+            raw_local = item.get("local_only")
+            stored_sha = item.get("sha256")
+            has_sha = isinstance(stored_sha, str) and bool(stored_sha.strip())
+            # Fail-closed: missing or non-boolean local_only, or missing sha256 (e.g. legacy imports),
+            # is always treated as private (local_only=True) so it never leaks to cloud references.
+            if not isinstance(raw_local, bool) or not has_sha:
+                effective_local_only = True
+            else:
+                effective_local_only = raw_local
             rec = CanonicalRecord(
                 id=str(item["id"]),
                 reference=str(item["reference"]),
                 title=str(item["title"]),
                 content=str(item["content"]),
                 recorded_at=str(item["recorded_at"]),
-                local_only=bool(item.get("local_only", False)),
+                local_only=effective_local_only,
                 revision=int(item.get("revision", 1)),
             )
-            stored_sha = item.get("sha256")
-            if isinstance(stored_sha, str) and stored_sha != rec.sha256:
+            if has_sha and stored_sha != rec.sha256:
                 # Never leak record IDs in integrity error messages.
                 raise ValueError("store integrity verification failed")
             loaded.append(rec)

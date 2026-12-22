@@ -1,6 +1,6 @@
 {
   "name": "foliolamp-unified",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Self-contained FolioLamp unified knowledge MCP plugin (subscription host default, fail-closed local_only protection, optional local/cloud APIs).",
   "mcpServers": {
     "foliolamp": {

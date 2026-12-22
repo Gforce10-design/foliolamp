@@ -379,6 +379,49 @@ class FolioLampMCPR3Tests(unittest.TestCase):
             finally:
                 cli_local.close()
 
+    def test_duplicate_record_ids_fail_closed_both_orders_without_leaking_id(self):
+        """Duplicate record IDs in store (either [private, public] or [public, private]) must fail integrity without modifying file or leaking ID."""
+        with tempfile.TemporaryDirectory() as td:
+            priv = CanonicalRecord(
+                id="dup-secret-1",
+                reference="private/dup.md",
+                title="Dup secret",
+                content="Top secret duplicate",
+                recorded_at="2026-12-22T00:00:00Z",
+                local_only=True,
+                revision=1,
+            )
+            pub = CanonicalRecord(
+                id="dup-secret-1",
+                reference="public/dup.md",
+                title="Dup public",
+                content="Public overwrite attempt",
+                recorded_at="2026-12-22T00:01:00Z",
+                local_only=False,
+                revision=2,
+            )
+
+            def _as_dict(r: CanonicalRecord) -> dict:
+                return {
+                    "id": r.id,
+                    "reference": r.reference,
+                    "title": r.title,
+                    "content": r.content,
+                    "recorded_at": r.recorded_at,
+                    "local_only": r.local_only,
+                    "revision": r.revision,
+                    "sha256": r.sha256,
+                }
+
+            for label, pair in (("priv_then_pub", [priv, pub]), ("pub_then_priv", [pub, priv])):
+                store = Path(td) / f"dup_{label}.json"
+                raw_bytes = (json.dumps({"version": 2, "records": [_as_dict(x) for x in pair]}, indent=2) + "\n").encode("utf-8")
+                store.write_bytes(raw_bytes)
+                with self.assertRaises(ValueError) as ctx:
+                    PersistentUnifiedStore(UnifiedFolioLamp(ModelConfig(mode="none")), store)
+                self.assertNotIn("dup-secret-1", str(ctx.exception))
+                self.assertEqual(store.read_bytes(), raw_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

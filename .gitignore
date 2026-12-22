@@ -3,4 +3,16 @@ __pycache__/
 .DS_Store
 foliolamp_store.json
 foliolamp_store.json.lock
+foliolamp_store.sqlite
+foliolamp_store.sqlite-wal
+foliolamp_store.sqlite-shm
+foliolamp_store.sqlite.lock
+store.sqlite
+store.sqlite-wal
+store.sqlite-shm
+store.sqlite.lock
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite.lock
 *.tmp

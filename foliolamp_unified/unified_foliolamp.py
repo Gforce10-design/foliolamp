@@ -59,6 +59,8 @@ except ImportError:
 _SCHEME_PREFIX_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _PCT_TRAVERSAL_RE = re.compile(r"%(?:2e|2f|5c)", re.IGNORECASE)
 _TOKEN_RE = re.compile(r"[0-9A-Za-z가-힣_]+")
+# X-7 / W-2: filter bare numbers and Korean date/counter tokens (e.g. 2026년, 12월, 21일)
+_DATE_OR_NUM_TOKEN_RE = re.compile(r"^\d{1,4}(?:년|월|일|시|분|초|차|건|개|회)?$")
 
 _KO_STOPWORDS = frozenset({
     "언제", "어디", "어디서", "어디에", "무엇", "뭐", "어떻게", "왜", "누가", "누구",
@@ -66,6 +68,8 @@ _KO_STOPWORDS = frozenset({
     "됐어", "됐나요", "인가요", "인지", "알려줘", "알려주세요", "보여줘", "찾아줘",
     "해줘", "해주세요", "대해", "관련", "대한", "에서", "으로", "까지", "부터", "하고",
     "그리고", "또는", "현재", "지금", "최근", "기준", "여부",
+    "결과", "내용", "확인", "진행", "작업", "문서", "파일", "상태", "보고", "수정",
+    "검토", "업무", "기록", "오늘", "어제", "내일", "이번", "다음", "완료", "변경",
 })
 _EN_STOPWORDS = frozenset({
     "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
@@ -177,6 +181,8 @@ def _extract_sentence_keywords(query: str) -> list[str]:
             if stem in _KO_STOPWORDS:
                 continue
         if len(stem) < 2 and not any("\uac00" <= ch <= "\ud7a3" for ch in stem):
+            continue
+        if _DATE_OR_NUM_TOKEN_RE.fullmatch(stem):
             continue
         if stem not in seen:
             seen.add(stem)
@@ -489,16 +495,13 @@ class UnifiedFolioLamp:
         )
 
         def _base_out(layer_used: str, degraded: str | None, refs: list[dict[str, Any]], synth: str | None) -> dict[str, Any]:
-            res: dict[str, Any] = {
+            return {
                 "mode": self.config.mode,
                 "layer_used": layer_used,
                 "degraded_reason": degraded,
                 "references": refs,
                 "synthesis": synth,
             }
-            if not block_local:
-                res["excluded_local_only_count"] = excluded_local_only_count
-            return res
 
         if self.config.mode == "none" or not synthesize:
             return _base_out(
@@ -511,7 +514,7 @@ class UnifiedFolioLamp:
         if not model_candidates:
             return _base_out(
                 "layer1_model_free",
-                "cloud_blocked_local_only" if excluded_local_only_count else "no_records",
+                "no_records",
                 layer1_refs,
                 None,
             )
@@ -585,7 +588,7 @@ class UnifiedFolioLamp:
                 local_only=any(r.local_only for r in included_records),
             )
         except CloudBlockedError:
-            return _base_out("layer1_model_free", "cloud_blocked_local_only", layer1_refs, None)
+            return _base_out("layer1_model_free", "no_records", layer1_refs, None)
         except ProviderConfigError:
             return _base_out("layer1_model_free", "provider_config_missing", layer1_refs, None)
         except ProviderUnavailableError:

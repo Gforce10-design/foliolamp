@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FolioLamp Unified MCP Server (stdio JSON-RPC 2.0, Python stdlib only, r3).
+"""FolioLamp Unified MCP Server (stdio JSON-RPC 2.0, Python stdlib only).
 
 Security & consistency guarantees:
 - Host trust is determined server-side via FOLIOLAMP_HOST_TRUST ("cloud" by default,
@@ -8,7 +8,7 @@ Security & consistency guarantees:
 - Multi-process consistency: file-locked (fcntl.flock) read-modify-write transactions
   with automatic disk reload before every read/write, symlink rejection, and atomic 0o600
   persistence. Failed writes roll back in-memory state.
-- Default store path lives outside the source tree (~/.local/share/foliolamp/store.json).
+- Default store path lives outside the source tree (~/.local/share/foliolamp/store.sqlite).
 - Resilient stdio loop: rejects oversized lines, deeply nested JSON, huge integers, and
   unpaired Unicode surrogates without ever terminating the server process.
 """
@@ -37,7 +37,7 @@ from sqlite_graph_store import ALLOWED_RELATIONS, SQLiteGraphStore  # noqa: E402
 from unified_foliolamp import CanonicalRecord, UnifiedFolioLamp  # noqa: E402
 
 
-SERVER_INFO = {"name": "foliolamp-unified", "version": "0.4.0"}
+SERVER_INFO = {"name": "foliolamp-unified", "version": "0.5.0"}
 PROTOCOL_VERSION = "2024-11-05"
 MAX_JSONRPC_LINE_BYTES = 1024 * 1024  # 1 MiB
 MAX_RECORD_CHARS = 4000
@@ -417,7 +417,7 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "name": "foliolamp_timeline",
         "description": (
-            "Retrieve the latest matching chronological records for an entity (e.g. WL-000638) "
+            "Retrieve the latest matching chronological records for an entity (e.g. WL-000101) "
             "or 1-hop causal/temporal event chains around a record_id. Enforces server-side "
             "local_only blocking in SQL."
         ),
@@ -642,12 +642,36 @@ class FolioLampMCPServer:
             limit = _require_int_in_range(args, "limit", 3, 1, 10)
             allowed = self._resolve_allowed(args)
             block_local = self._effective_host_is_cloud(args) or self.store.engine.config.mode == "cloud"
-            refs, excluded_count = self.store.engine.search(
-                query,
-                allowed_ids=allowed,
-                limit=limit,
-                exclude_local_only=block_local,
-            )
+            refs: list[dict[str, Any]] = []
+            excluded_count = 0
+            if self.store.graph_store is not None:
+                fts_hits = self.store.graph_store.fts_search(
+                    query,
+                    allowed_ids=allowed,
+                    exclude_local_only=block_local,
+                    limit=limit,
+                )
+                if fts_hits:
+                    refs = [
+                        {
+                            "id": rec.id,
+                            "reference": rec.reference,
+                            "recorded_at": rec.recorded_at,
+                            "sha256": rec.sha256,
+                            "local_only": rec.local_only,
+                            "revision": rec.revision,
+                        }
+                        for rec, _ in fts_hits
+                    ]
+                    if not block_local:
+                        excluded_count = 0
+            if not refs:
+                refs, excluded_count = self.store.engine.search(
+                    query,
+                    allowed_ids=allowed,
+                    limit=limit,
+                    exclude_local_only=block_local,
+                )
             out_search: dict[str, Any] = {
                 "status": "ok" if refs else "no_results",
                 "mode": self.configured_mode,
@@ -697,46 +721,71 @@ class FolioLampMCPServer:
             limit = _require_int_in_range(args, "limit", 5, 1, 10)
             host_is_cloud = self._effective_host_is_cloud(args)
             allowed = self._resolve_allowed(args)
-            layer1, excluded_count = self.store.engine.search(
-                question,
-                allowed_ids=allowed,
-                limit=limit,
-                exclude_local_only=host_is_cloud,
-            )
 
             eligible: list[dict[str, Any]] = []
-            budget = MAX_TOTAL_CONTEXT_CHARS
-            for ref in layer1:
-                rec = self.store.engine.get_record(ref["id"])
-                if rec is None or (host_is_cloud and rec.local_only):
-                    continue
-                if len(eligible) < limit and budget > 0:
-                    snippet, truncated = _truncate_content(rec.content, budget)
-                    budget -= len(snippet)
-                    eligible.append(
-                        {
-                            "id": rec.id,
-                            "reference": rec.reference,
-                            "title": rec.title,
-                            "recorded_at": rec.recorded_at,
-                            "sha256": rec.sha256,
-                            "revision": rec.revision,
-                            "content": snippet,
-                            "truncated": truncated,
-                        }
-                    )
-
             linked_records: list[dict[str, Any]] = []
             causal_edges: list[dict[str, str]] = []
-            if self.store.graph_store is not None and eligible and budget > 0:
-                seed_ids = [r["id"] for r in eligible]
-                neighbors, causal_edges = self.store.graph_store.get_linked_neighbors(
-                    seed_ids,
+            signals_used: list[str] = []
+            excluded_count = 0
+            budget = MAX_TOTAL_CONTEXT_CHARS
+
+            if self.store.graph_store is not None:
+                hybrid = self.store.graph_store.hybrid_recall(
+                    question,
                     allowed_ids=allowed,
                     exclude_local_only=host_is_cloud,
-                    limit=min(limit, 5),
+                    limit=limit,
+                    include_graph=True,
+                    promote_graph_neighbors=False,
                 )
-                for rec in neighbors:
+                primary_recs = hybrid["records"]
+                neighbor_recs = hybrid["linked_records"]
+                raw_edges = hybrid["causal_edges"]
+                signals_used = list(hybrid["signals_used"])
+                if not primary_recs:
+                    layer1, excluded_count = self.store.engine.search(
+                        question,
+                        allowed_ids=allowed,
+                        limit=limit,
+                        exclude_local_only=host_is_cloud,
+                    )
+                    primary_recs = [
+                        rec for ref in layer1
+                        if (rec := self.store.engine.get_record(ref["id"])) is not None
+                        and not (host_is_cloud and rec.local_only)
+                    ]
+                    if primary_recs:
+                        signals_used = ["layer1_fallback"]
+                        neighbor_recs, raw_edges = self.store.graph_store.get_linked_neighbors(
+                            [r.id for r in primary_recs],
+                            allowed_ids=allowed,
+                            exclude_local_only=host_is_cloud,
+                            limit=min(limit, 5),
+                        )
+                        if neighbor_recs or raw_edges:
+                            signals_used.append("graph")
+
+                for rec in primary_recs:
+                    if host_is_cloud and rec.local_only:
+                        continue
+                    if len(eligible) < limit and budget > 0:
+                        snippet, truncated = _truncate_content(rec.content, budget)
+                        budget -= len(snippet)
+                        eligible.append(
+                            {
+                                "id": rec.id,
+                                "reference": rec.reference,
+                                "title": rec.title,
+                                "recorded_at": rec.recorded_at,
+                                "sha256": rec.sha256,
+                                "revision": rec.revision,
+                                "content": snippet,
+                                "truncated": truncated,
+                            }
+                        )
+                for rec in neighbor_recs:
+                    if host_is_cloud and rec.local_only:
+                        continue
                     if budget <= 0:
                         break
                     snippet, truncated = _truncate_content(rec.content, budget)
@@ -753,6 +802,38 @@ class FolioLampMCPServer:
                             "truncated": truncated,
                         }
                     )
+                visible_ids = {r["id"] for r in eligible} | {r["id"] for r in linked_records}
+                causal_edges = [
+                    e for e in raw_edges if e["src_id"] in visible_ids and e["dst_id"] in visible_ids
+                ]
+            else:
+                layer1, excluded_count = self.store.engine.search(
+                    question,
+                    allowed_ids=allowed,
+                    limit=limit,
+                    exclude_local_only=host_is_cloud,
+                )
+                if layer1:
+                    signals_used = ["layer1"]
+                for ref in layer1:
+                    rec = self.store.engine.get_record(ref["id"])
+                    if rec is None or (host_is_cloud and rec.local_only):
+                        continue
+                    if len(eligible) < limit and budget > 0:
+                        snippet, truncated = _truncate_content(rec.content, budget)
+                        budget -= len(snippet)
+                        eligible.append(
+                            {
+                                "id": rec.id,
+                                "reference": rec.reference,
+                                "title": rec.title,
+                                "recorded_at": rec.recorded_at,
+                                "sha256": rec.sha256,
+                                "revision": rec.revision,
+                                "content": snippet,
+                                "truncated": truncated,
+                            }
+                        )
 
             out_prep: dict[str, Any] = {
                 "status": "ok" if eligible else "no_results",
@@ -766,6 +847,7 @@ class FolioLampMCPServer:
                 "canonical_records": eligible,
                 "linked_records": linked_records,
                 "causal_edges": causal_edges,
+                "recall_signals": signals_used,
             }
             if not host_is_cloud:
                 out_prep["excluded_local_only_count"] = excluded_count
@@ -802,6 +884,7 @@ class FolioLampMCPServer:
                 allowed_ids=allowed,
                 limit=limit,
                 exclude_local_only=host_is_cloud or self.store.engine.config.mode == "cloud",
+                graph_store=self.store.graph_store,
             )
 
         raise KeyError(f"unknown tool: {name}")
@@ -986,7 +1069,7 @@ def main() -> None:
         "--store",
         type=Path,
         default=_default_store_path(),
-        help="Path to canonical JSON store (defaults to ~/.local/share/foliolamp/store.json)",
+        help="Path to canonical SQLite store (defaults to ~/.local/share/foliolamp/store.sqlite)",
     )
     args = parser.parse_args()
     cfg, mode_label, host_is_cloud = _load_config_from_env()

@@ -21,8 +21,8 @@
         "FOLIOLAMP_MODE": "local",
         "FOLIOLAMP_HOST_TRUST": "cloud",
         "FOLIOLAMP_PROTOCOL": "openai_compat",
-        "FOLIOLAMP_BASE_URL": "http://127.0.0.1:18344",
-        "FOLIOLAMP_CHAT_MODEL": "local:qwen4-35b-a3b-q4_k_m"
+        "FOLIOLAMP_BASE_URL": "http://127.0.0.1:11434",
+        "FOLIOLAMP_CHAT_MODEL": "local-model"
       }
     }
   }

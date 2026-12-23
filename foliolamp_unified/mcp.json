@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "foliolamp-subscription": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "foliolamp_mcp_server.py"
+      ],
+      "env": {
+        "FOLIOLAMP_MODE": "host_subscription",
+        "FOLIOLAMP_HOST_TRUST": "cloud"
+      }
+    },
+    "foliolamp-local": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "foliolamp_mcp_server.py"
+      ],
+      "env": {
+        "FOLIOLAMP_MODE": "local",
+        "FOLIOLAMP_HOST_TRUST": "cloud",
+        "FOLIOLAMP_PROTOCOL": "openai_compat",
+        "FOLIOLAMP_BASE_URL": "http://127.0.0.1:11434",
+        "FOLIOLAMP_CHAT_MODEL": "local-model"
+      }
+    }
+  }
+}

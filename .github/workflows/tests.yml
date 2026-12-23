@@ -20,3 +20,4 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -B -m unittest discover -s tests -v
+      - run: PYTHONPATH=. python -B -W error -m unittest discover -s foliolamp_unified -p "test_*.py" -v

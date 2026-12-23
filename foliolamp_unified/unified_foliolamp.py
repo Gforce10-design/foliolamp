@@ -466,6 +466,7 @@ class UnifiedFolioLamp:
         limit: int = 3,
         synthesize: bool = True,
         exclude_local_only: bool | None = None,
+        graph_store: Any = None,
     ) -> dict[str, Any]:
         """Run unified search + optional Layer 2 synthesis with automatic safe fallback."""
         block_local = (
@@ -521,7 +522,68 @@ class UnifiedFolioLamp:
 
         selected: list[CanonicalRecord] = []
         used_semantic = False
-        if self.config.embed_model:
+
+        if graph_store is not None:
+            q_vec: list[float] | None = None
+            if self.config.embed_model:
+                fts_seed = graph_store.fts_search(
+                    question,
+                    allowed_ids=effective_allowed,
+                    exclude_local_only=block_local,
+                    limit=max(limit * 2, 10),
+                )
+                if fts_seed:
+                    embed_pool = [r for r, _ in fts_seed]
+                else:
+                    sorted_recent = sorted(
+                        model_candidates,
+                        key=lambda r: (parse_recorded_at_epoch(r.recorded_at), r.id),
+                        reverse=True,
+                    )
+                    embed_pool = sorted_recent[: min(MAX_EMBED_CANDIDATES, max(limit * 3, 6))]
+                cached_vecs = graph_store.load_embeddings(
+                    self.config.embed_model,
+                    record_ids={r.id for r in embed_pool},
+                    exclude_local_only=block_local,
+                )
+                missing = [
+                    r for r in embed_pool
+                    if r.id not in cached_vecs and not (r.local_only and block_local)
+                ]
+                if missing:
+                    try:
+                        vecs = self.provider.embed(
+                            [f"{r.title}\n{r.recorded_at}\n{r.content[:MAX_MODEL_RECORD_CHARS]}" for r in missing],
+                            local_only=any(r.local_only for r in missing),
+                        )
+                        graph_store.save_embeddings(
+                            [
+                                (rec.id, rec.sha256, self.config.embed_model, vec)
+                                for rec, vec in zip(missing, vecs)
+                            ]
+                        )
+                    except (CloudBlockedError, ProviderUnavailableError, ProviderConfigError, ValueError, OverflowError):
+                        pass
+                try:
+                    q_vec = self.provider.embed([question], local_only=False)[0]
+                except (CloudBlockedError, ProviderUnavailableError, ProviderConfigError, ValueError, OverflowError):
+                    q_vec = None
+
+            hybrid = graph_store.hybrid_recall(
+                question,
+                allowed_ids=effective_allowed,
+                exclude_local_only=block_local,
+                limit=limit,
+                query_vec=q_vec,
+                model_id=self.config.embed_model or None,
+                min_vector_similarity=MIN_EMBED_SIMILARITY,
+                include_graph=True,
+                promote_graph_neighbors=True,
+            )
+            if hybrid["records"]:
+                selected = hybrid["records"]
+                used_semantic = True
+        elif self.config.embed_model:
             # Bound embedding pool size to avoid shipping entire corpus to cloud API.
             if layer1_refs:
                 embed_pool = [self._records[r["id"]] for r in layer1_refs]

@@ -59,6 +59,8 @@ except ImportError:
 _SCHEME_PREFIX_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _PCT_TRAVERSAL_RE = re.compile(r"%(?:2e|2f|5c)", re.IGNORECASE)
 _TOKEN_RE = re.compile(r"[0-9A-Za-z가-힣_]+")
+# X-7 / W-2: filter bare numbers and Korean date/counter tokens (e.g. 2026년, 12월, 21일)
+_DATE_OR_NUM_TOKEN_RE = re.compile(r"^\d{1,4}(?:년|월|일|시|분|초|차|건|개|회)?$")
 
 _KO_STOPWORDS = frozenset({
     "언제", "어디", "어디서", "어디에", "무엇", "뭐", "어떻게", "왜", "누가", "누구",
@@ -66,6 +68,8 @@ _KO_STOPWORDS = frozenset({
     "됐어", "됐나요", "인가요", "인지", "알려줘", "알려주세요", "보여줘", "찾아줘",
     "해줘", "해주세요", "대해", "관련", "대한", "에서", "으로", "까지", "부터", "하고",
     "그리고", "또는", "현재", "지금", "최근", "기준", "여부",
+    "결과", "내용", "확인", "진행", "작업", "문서", "파일", "상태", "보고", "수정",
+    "검토", "업무", "기록", "오늘", "어제", "내일", "이번", "다음", "완료", "변경",
 })
 _EN_STOPWORDS = frozenset({
     "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
@@ -177,6 +181,8 @@ def _extract_sentence_keywords(query: str) -> list[str]:
             if stem in _KO_STOPWORDS:
                 continue
         if len(stem) < 2 and not any("\uac00" <= ch <= "\ud7a3" for ch in stem):
+            continue
+        if _DATE_OR_NUM_TOKEN_RE.fullmatch(stem):
             continue
         if stem not in seen:
             seen.add(stem)
@@ -460,6 +466,7 @@ class UnifiedFolioLamp:
         limit: int = 3,
         synthesize: bool = True,
         exclude_local_only: bool | None = None,
+        graph_store: Any = None,
     ) -> dict[str, Any]:
         """Run unified search + optional Layer 2 synthesis with automatic safe fallback."""
         block_local = (
@@ -489,16 +496,13 @@ class UnifiedFolioLamp:
         )
 
         def _base_out(layer_used: str, degraded: str | None, refs: list[dict[str, Any]], synth: str | None) -> dict[str, Any]:
-            res: dict[str, Any] = {
+            return {
                 "mode": self.config.mode,
                 "layer_used": layer_used,
                 "degraded_reason": degraded,
                 "references": refs,
                 "synthesis": synth,
             }
-            if not block_local:
-                res["excluded_local_only_count"] = excluded_local_only_count
-            return res
 
         if self.config.mode == "none" or not synthesize:
             return _base_out(
@@ -511,14 +515,75 @@ class UnifiedFolioLamp:
         if not model_candidates:
             return _base_out(
                 "layer1_model_free",
-                "cloud_blocked_local_only" if excluded_local_only_count else "no_records",
+                "no_records",
                 layer1_refs,
                 None,
             )
 
         selected: list[CanonicalRecord] = []
         used_semantic = False
-        if self.config.embed_model:
+
+        if graph_store is not None:
+            q_vec: list[float] | None = None
+            if self.config.embed_model:
+                fts_seed = graph_store.fts_search(
+                    question,
+                    allowed_ids=effective_allowed,
+                    exclude_local_only=block_local,
+                    limit=max(limit * 2, 10),
+                )
+                if fts_seed:
+                    embed_pool = [r for r, _ in fts_seed]
+                else:
+                    sorted_recent = sorted(
+                        model_candidates,
+                        key=lambda r: (parse_recorded_at_epoch(r.recorded_at), r.id),
+                        reverse=True,
+                    )
+                    embed_pool = sorted_recent[: min(MAX_EMBED_CANDIDATES, max(limit * 3, 6))]
+                cached_vecs = graph_store.load_embeddings(
+                    self.config.embed_model,
+                    record_ids={r.id for r in embed_pool},
+                    exclude_local_only=block_local,
+                )
+                missing = [
+                    r for r in embed_pool
+                    if r.id not in cached_vecs and not (r.local_only and block_local)
+                ]
+                if missing:
+                    try:
+                        vecs = self.provider.embed(
+                            [f"{r.title}\n{r.recorded_at}\n{r.content[:MAX_MODEL_RECORD_CHARS]}" for r in missing],
+                            local_only=any(r.local_only for r in missing),
+                        )
+                        graph_store.save_embeddings(
+                            [
+                                (rec.id, rec.sha256, self.config.embed_model, vec)
+                                for rec, vec in zip(missing, vecs)
+                            ]
+                        )
+                    except (CloudBlockedError, ProviderUnavailableError, ProviderConfigError, ValueError, OverflowError):
+                        pass
+                try:
+                    q_vec = self.provider.embed([question], local_only=False)[0]
+                except (CloudBlockedError, ProviderUnavailableError, ProviderConfigError, ValueError, OverflowError):
+                    q_vec = None
+
+            hybrid = graph_store.hybrid_recall(
+                question,
+                allowed_ids=effective_allowed,
+                exclude_local_only=block_local,
+                limit=limit,
+                query_vec=q_vec,
+                model_id=self.config.embed_model or None,
+                min_vector_similarity=MIN_EMBED_SIMILARITY,
+                include_graph=True,
+                promote_graph_neighbors=True,
+            )
+            if hybrid["records"]:
+                selected = hybrid["records"]
+                used_semantic = True
+        elif self.config.embed_model:
             # Bound embedding pool size to avoid shipping entire corpus to cloud API.
             if layer1_refs:
                 embed_pool = [self._records[r["id"]] for r in layer1_refs]
@@ -585,7 +650,7 @@ class UnifiedFolioLamp:
                 local_only=any(r.local_only for r in included_records),
             )
         except CloudBlockedError:
-            return _base_out("layer1_model_free", "cloud_blocked_local_only", layer1_refs, None)
+            return _base_out("layer1_model_free", "no_records", layer1_refs, None)
         except ProviderConfigError:
             return _base_out("layer1_model_free", "provider_config_missing", layer1_refs, None)
         except ProviderUnavailableError:

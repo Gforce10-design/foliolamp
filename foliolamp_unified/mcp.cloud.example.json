@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "foliolamp-cloud-api": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "foliolamp_mcp_server.py"
+      ],
+      "env": {
+        "FOLIOLAMP_MODE": "cloud",
+        "FOLIOLAMP_HOST_TRUST": "cloud",
+        "FOLIOLAMP_ALLOW_CLOUD": "1",
+        "FOLIOLAMP_PROTOCOL": "openai_compat",
+        "FOLIOLAMP_BASE_URL": "https://api.openai.com",
+        "FOLIOLAMP_CHAT_MODEL": "gpt-4o-mini",
+        "FOLIOLAMP_API_KEY_ENV": "OPENAI_API_KEY"
+      }
+    }
+  }
+}
